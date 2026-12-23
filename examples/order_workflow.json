@@ -1,0 +1,226 @@
+{
+  "name": "주문 처리",
+  "description": "주문 CSV 접수 → 검증 → (집계 / 지역별 집계 / 취소 주문 정리 동시 진행) → 승인 → 보고서 생성 → 결과 폴더 이동",
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "receive",
+      "name": "주문 CSV 접수",
+      "type": "read_csv",
+      "depends_on": [],
+      "retries": 1,
+      "timeout": 30,
+      "params": {
+        "path": "data/orders.csv"
+      }
+    },
+    {
+      "id": "validate",
+      "name": "주문 검증",
+      "type": "validate_csv",
+      "depends_on": [
+        "receive"
+      ],
+      "params": {
+        "rows": "{steps.receive.rows}",
+        "required_columns": [
+          "주문번호",
+          "고객",
+          "상품",
+          "수량",
+          "단가",
+          "상태",
+          "지역"
+        ],
+        "not_empty": [
+          "주문번호",
+          "고객"
+        ],
+        "numeric": [
+          "수량",
+          "단가"
+        ],
+        "positive": [
+          "수량"
+        ]
+      }
+    },
+    {
+      "id": "amount",
+      "name": "금액 계산 (수량×단가)",
+      "type": "csv_compute",
+      "depends_on": [
+        "validate"
+      ],
+      "params": {
+        "rows": "{steps.validate.rows}",
+        "compute": {
+          "name": "금액",
+          "multiply": [
+            "수량",
+            "단가"
+          ]
+        }
+      }
+    },
+    {
+      "id": "valid_orders",
+      "name": "취소 제외 주문 고르기",
+      "type": "csv_filter",
+      "depends_on": [
+        "amount"
+      ],
+      "params": {
+        "rows": "{steps.amount.rows}",
+        "filter": {
+          "column": "상태",
+          "op": "!=",
+          "value": "취소"
+        }
+      }
+    },
+    {
+      "id": "sum",
+      "name": "총 매출 합계",
+      "type": "csv_sum",
+      "depends_on": [
+        "valid_orders"
+      ],
+      "params": {
+        "rows": "{steps.valid_orders.rows}",
+        "column": "금액"
+      }
+    },
+    {
+      "id": "by_region",
+      "name": "지역별 집계",
+      "type": "csv_group",
+      "depends_on": [
+        "valid_orders"
+      ],
+      "params": {
+        "rows": "{steps.valid_orders.rows}",
+        "by": "지역",
+        "sum": "금액",
+        "sort_by": "금액_합계",
+        "descending": true,
+        "output": "output/지역별_집계.csv"
+      }
+    },
+    {
+      "id": "by_product",
+      "name": "상품별 집계",
+      "type": "csv_group",
+      "depends_on": [
+        "valid_orders"
+      ],
+      "params": {
+        "rows": "{steps.valid_orders.rows}",
+        "by": "상품",
+        "sum": [
+          "수량",
+          "금액"
+        ],
+        "sort_by": "금액_합계",
+        "descending": true,
+        "output": "output/상품별_집계.csv"
+      }
+    },
+    {
+      "id": "cancelled",
+      "name": "취소 주문 정리",
+      "type": "csv_filter",
+      "depends_on": [
+        "amount"
+      ],
+      "params": {
+        "rows": "{steps.amount.rows}",
+        "filter": {
+          "column": "상태",
+          "op": "==",
+          "value": "취소"
+        },
+        "output": "output/취소_주문.csv"
+      }
+    },
+    {
+      "id": "pause",
+      "name": "잠시 대기 (예시)",
+      "type": "wait",
+      "depends_on": [
+        "cancelled"
+      ],
+      "params": {
+        "seconds": 1
+      }
+    },
+    {
+      "id": "approve",
+      "name": "보고서 작성 승인",
+      "type": "approval",
+      "depends_on": [
+        "sum",
+        "by_region",
+        "by_product",
+        "pause"
+      ],
+      "params": {
+        "message": "집계가 끝났습니다. 보고서를 만들까요?"
+      }
+    },
+    {
+      "id": "report",
+      "name": "보고서 생성",
+      "type": "report",
+      "depends_on": [
+        "approve"
+      ],
+      "params": {
+        "path": "output/주문_보고서.md",
+        "title": "주문 처리 보고서",
+        "sections": [
+          {
+            "title": "요약",
+            "text": "전체 주문 {steps.receive.count}건, 취소 제외 {steps.valid_orders.count}건, 취소 {steps.cancelled.count}건\n\n총 매출(취소 제외): {steps.sum.total}원"
+          },
+          {
+            "title": "지역별 집계",
+            "table": "{steps.by_region.rows}"
+          },
+          {
+            "title": "상품별 집계",
+            "table": "{steps.by_product.rows}"
+          },
+          {
+            "title": "취소 주문",
+            "table": "{steps.cancelled.rows}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notify",
+      "name": "완료 알림",
+      "type": "notify",
+      "depends_on": [
+        "report"
+      ],
+      "params": {
+        "message": "주문 보고서가 만들어졌습니다: {steps.report.path}",
+        "file": "output/알림.txt"
+      }
+    },
+    {
+      "id": "archive",
+      "name": "결과 폴더로 이동",
+      "type": "move_file",
+      "depends_on": [
+        "notify"
+      ],
+      "params": {
+        "source": "output",
+        "dest": "results/{today}/"
+      }
+    }
+  ]
+}

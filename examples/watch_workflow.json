@@ -1,0 +1,130 @@
+{
+  "name": "받은 주문 파일 자동 처리",
+  "description": "감시 폴더(inbox)에 새 주문 CSV가 생기면 검증·집계·보고서를 만들어 results/{파일이름}/ 에 저장",
+  "max_concurrency": 3,
+  "steps": [
+    {
+      "id": "receive",
+      "name": "받은 파일 읽기",
+      "type": "read_csv",
+      "params": {
+        "path": "{input_file}"
+      }
+    },
+    {
+      "id": "validate",
+      "name": "주문 검증",
+      "type": "validate_csv",
+      "depends_on": [
+        "receive"
+      ],
+      "params": {
+        "rows": "{steps.receive.rows}",
+        "required_columns": [
+          "주문번호",
+          "수량",
+          "단가",
+          "상태"
+        ],
+        "numeric": [
+          "수량",
+          "단가"
+        ]
+      }
+    },
+    {
+      "id": "amount",
+      "name": "금액 계산",
+      "type": "csv_compute",
+      "depends_on": [
+        "validate"
+      ],
+      "params": {
+        "rows": "{steps.validate.rows}",
+        "compute": {
+          "name": "금액",
+          "multiply": [
+            "수량",
+            "단가"
+          ]
+        }
+      }
+    },
+    {
+      "id": "valid_orders",
+      "name": "취소 제외",
+      "type": "csv_filter",
+      "depends_on": [
+        "amount"
+      ],
+      "params": {
+        "rows": "{steps.amount.rows}",
+        "filter": {
+          "column": "상태",
+          "op": "!=",
+          "value": "취소"
+        }
+      }
+    },
+    {
+      "id": "sum",
+      "name": "총 매출",
+      "type": "csv_sum",
+      "depends_on": [
+        "valid_orders"
+      ],
+      "params": {
+        "rows": "{steps.valid_orders.rows}",
+        "column": "금액"
+      }
+    },
+    {
+      "id": "by_product",
+      "name": "상품별 집계",
+      "type": "csv_group",
+      "depends_on": [
+        "valid_orders"
+      ],
+      "params": {
+        "rows": "{steps.valid_orders.rows}",
+        "by": "상품",
+        "sum": "금액",
+        "output": "results/{input_stem}/상품별_집계.csv"
+      }
+    },
+    {
+      "id": "report",
+      "name": "보고서 생성",
+      "type": "report",
+      "depends_on": [
+        "sum",
+        "by_product"
+      ],
+      "params": {
+        "path": "results/{input_stem}/보고서.md",
+        "title": "{input_name} 처리 보고서",
+        "sections": [
+          {
+            "title": "요약",
+            "text": "주문 {steps.receive.count}건, 취소 제외 {steps.valid_orders.count}건, 총 매출 {steps.sum.total}원"
+          },
+          {
+            "title": "상품별 집계",
+            "table": "{steps.by_product.rows}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notify",
+      "name": "완료 알림",
+      "type": "notify",
+      "depends_on": [
+        "report"
+      ],
+      "params": {
+        "message": "{input_name} 처리 완료 → {steps.report.path}"
+      }
+    }
+  ]
+}

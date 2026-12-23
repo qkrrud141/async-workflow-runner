@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.state.json
+workflow.log
+watch.log
+examples/output/
+examples/results/
+examples/inbox/
+.workflow/
+.pytest_cache/
