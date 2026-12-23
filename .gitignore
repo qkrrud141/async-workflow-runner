@@ -11,3 +11,5 @@ examples/results/
 examples/inbox/
 .workflow/
 .pytest_cache/
+dist-win/
+.github/

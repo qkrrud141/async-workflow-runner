@@ -273,7 +273,8 @@ class TestSteps(Base):
 
 class TestExampleAndWatch(Base):
     def cli(self, *args, timeout=60):
-        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        # 윈도우 임베디드 파이썬은 현재 폴더를 모듈 경로에 넣지 않으므로 직접 알려 준다
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
         return subprocess.run([sys.executable, "-m", "workflow_runner", *args], cwd=ROOT,
                               capture_output=True, text=True, encoding="utf-8", env=env, timeout=timeout)
 
