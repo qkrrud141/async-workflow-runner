@@ -214,7 +214,7 @@ class TestValidation(Base):
         p.write_text(json.dumps({"steps": [
             {"id": "a", "type": "wait", "depends_on": ["b"]},
             {"id": "b", "type": "wait", "depends_on": ["a"]}]}), encoding="utf-8")
-        r = subprocess.run([sys.executable, "-m", "workflow_runner", "validate", str(p)],
+        r = subprocess.run([sys.executable, str(ROOT / "runner.py"), "validate", str(p)],
                            cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 2)
         self.assertIn("순환", r.stdout)
@@ -275,7 +275,7 @@ class TestExampleAndWatch(Base):
     def cli(self, *args, timeout=60):
         # 윈도우 임베디드 파이썬은 현재 폴더를 모듈 경로에 넣지 않으므로 직접 알려 준다
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
-        return subprocess.run([sys.executable, "-m", "workflow_runner", *args], cwd=ROOT,
+        return subprocess.run([sys.executable, str(ROOT / "runner.py"), *args], cwd=ROOT,
                               capture_output=True, text=True, encoding="utf-8", env=env, timeout=timeout)
 
     def test_example_workflow(self):
